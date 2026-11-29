@@ -35,7 +35,7 @@ do
 done
 
 ## remove handfree and intel, aux and imgs folders
-rm -rf ./intel_extra_files_2020f/ ./handsfree ./imgs ./aux
+rm -rf ./intel_extra_files_2020f/ ./handsfree ./imgs ./aux ./wireless ./scripts ./*.xdc ./*.tcl
 
 # Remove unwanted files from all numbered lab folders, including nested ones
 # (lab1, lab5a, lego/lab17, etc.). Do this after copying extra files.
