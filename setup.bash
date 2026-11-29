@@ -1,3 +1,35 @@
+lib32z1 libxrender1:i386 libxft2 libxft2:i386 libxtst6:i386 libxi6:i386
+
+# Keep downloads out of the student workspace; MAX10 QDZ must be beside the installer.
+STAGE=$(mktemp -d)
+trap 'rm -rf -- "$STAGE"' EXIT
+cd "$STAGE"
+
+has_candidate() {
+    local candidate
+    candidate=$(LC_ALL=C apt-cache policy "$1" | awk '/Candidate:/ {print $2}')
+    [[ -n "$candidate" && "$candidate" != '(none)' ]]
+}
+
+# Ubuntu 22.04 provides ABI 5 through Universe. Some minimal AMIs disable it.
+if [[ "$OS_VERSION" == 22.04 ]] && ! has_candidate libncurses5:i386; then
+    sudo apt-get install -y software-properties-common
+    sudo add-apt-repository -y universe
+    sudo apt-get update
+fi
+
+if has_candidate libncurses5:i386 && has_candidate libtinfo5:i386; then
+    sudo apt-get install -y libncurses5:i386 libtinfo5:i386
+elif [[ "$OS_VERSION" == 24.04 ]]; then
+    # Noble removed ABI 5. Install only these two matched Jammy compatibility
+    # packages; do not add a foreign release to system APT sources.
+    # Official package SHA256 values verified against packages.ubuntu.com.
+    LEGACY_BASE=https://security.ubuntu.com/ubuntu/pool/universe/n/ncurses
+    LEGACY_VERSION=6.3-2ubuntu0.3
+    wget -O "libncurses5_${LEGACY_VERSION}_i386.deb" \
+        "$LEGACY_BASE/libncurses5_${LEGACY_VERSION}_i386.deb"
+    wget -O "libtinfo5_${LEGACY_VERSION}_i386.deb" \
+        "$LEGACY_BASE/libtinfo5_${LEGACY_VERSION}_i386.deb"
     printf '%s  %s\n' \
         '3ccbc52ca31acf0e8c915ec903c361f49b5a56ad8e81364f9483a8bda91dee7f' "libncurses5_${LEGACY_VERSION}_i386.deb" \
         '67b85304831409ba28dcdd415af8c0e849b8d0c1ef3d6427c3c81b978d1ee176' "libtinfo5_${LEGACY_VERSION}_i386.deb" \
