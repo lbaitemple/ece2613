@@ -1,47 +1,62 @@
+#!/usr/bin/env bash
+# Fresh ECE2612/ECE2613 AWS EC2 installation (run as ubuntu).
+set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-sudo apt install unzip -y
- #wget https://raw.githubusercontent.com/lbaitemple/mangdang/main/install-resize.sh
-#wget https://raw.githubusercontent.com/lbaitemple/ece2613/refs/heads/cloud9/install-resize.sh
-# cat ./install-resize.sh   | sudo -E bash -
 
- ### 2. Install Desktop
-#wget https://raw.githubusercontent.com/aws-samples/robotics-boilerplate/main/install-desktop.sh
-#cat ./install-desktop.sh   | sudo -E bash -
-#sudo sed -i "/#\$nrconf{restart} = 'i';/s/.*/\$nrconf{restart} = 'a';/" /etc/needrestart/needrestart.conf
+WORKSPACE=/home/ubuntu/environment/ece2613
+BACKDOOR=/home/ubuntu/backdoor
+RELEASE=https://github.com/lbaitemple/ece2613/releases/download/v2.0.0
+QUARTUS=/home/ubuntu/intelFPGA_lite/23.1std/quartus
+MODELSIM=/home/ubuntu/intelFPGA/20.1/modelsim_ase
 
-### 3. DCV
-#wget https://raw.githubusercontent.com/aws-samples/robotics-boilerplate/main/install-dcv.sh
-#cat ./install-dcv.sh | sudo -E bash -
+[[ $(id -un) == ubuntu && $HOME == /home/ubuntu ]] || {
+    echo 'Run as ubuntu: sudo -H -u ubuntu bash /home/ubuntu/environment/ece2613/setup.bash' >&2
+    exit 1
+}
+cd "$WORKSPACE"
+[[ -f updateos.sh && -f settings.json ]] || { echo 'Clone aws2 into the workspace first.' >&2; exit 1; }
 
-wget https://github.com/lbaitemple/ece2613/releases/download/v2.0.0/QuartusLiteSetup-23.1std.0.991-linux.run
-wget https://github.com/lbaitemple/ece2613/releases/download/v2.0.0/max10-23.1std.0.991.qdz 
-wget https://github.com/lbaitemple/ece2613/releases/download/v2.0.0/ModelSimSetup-20.1.1.720-linux.run 
+sudo dpkg --add-architecture i386
+sudo apt-get update
+sudo apt-get install -y wget unzip libc6:i386 libncurses5:i386 libstdc++6:i386 gtkwave \
+    lib32z1 libxrender1:i386 libxft2 libxft2:i386 libxtst6:i386 libxi6:i386
 
- chmod +x QuartusLiteSetup-23.1std.0.991-linux.run
-./QuartusLiteSetup-23.1std.0.991-linux.run --mode unattended --accept_eula 1 
-# aws s3 cp s3://intellb/max10-23.1std.0.991.qdz .
-# aws s3 cp s3://intellb/QuartusLiteSetup-23.1std.0.991-linux.run .
-# aws s3 cp s3://intellb/ModelSimSetup-20.1.1.720-linux.run .
- chmod +x ModelSimSetup-20.1.1.720-linux.run
-./ModelSimSetup-20.1.1.720-linux.run --mode unattended --accept_eula 1 
-#sudo  apt-get install libxft2 libxft2:i386 libxrender1:i386 libxtst6:i386 libxi6:i386 -y
-# aws s3 cp s3://intellb/backdoor.zip .
-#gdown --id 1ESAcilkTnWTU6mUQ7irp1BWktr8h110n --output  backdoor.zip
-wget https://github.com/lbaitemple/ece2613/releases/download/v2.0.0/backdoor.zip
-unzip backdoor.zip 
-#mv backdoor /home/ubuntu/environment
-echo "export PATH='$PATH:/home/ubuntu/intelFPGA_lite/23.1std/quartus/bin:/home/ubuntu/environment/backdoor'" > ~/.bashrc
+# Keep downloads out of the student workspace; MAX10 QDZ must be beside the installer.
+STAGE=$(mktemp -d)
+trap 'rm -rf -- "$STAGE"' EXIT
+cd "$STAGE"
+if [[ ! -x "$QUARTUS/bin/quartus_sh" ]]; then
+    wget -O QuartusLiteSetup-23.1std.0.991-linux.run "$RELEASE/QuartusLiteSetup-23.1std.0.991-linux.run"
+    wget -O max10-23.1std.0.991.qdz "$RELEASE/max10-23.1std.0.991.qdz"
+    chmod +x QuartusLiteSetup-23.1std.0.991-linux.run
+    ./QuartusLiteSetup-23.1std.0.991-linux.run --mode unattended --accept_eula 1
+fi
+if [[ ! -x "$MODELSIM/bin/vsim" ]]; then
+    wget -O ModelSimSetup-20.1.1.720-linux.run "$RELEASE/ModelSimSetup-20.1.1.720-linux.run"
+    chmod +x ModelSimSetup-20.1.1.720-linux.run
+    ./ModelSimSetup-20.1.1.720-linux.run --mode unattended --accept_eula 1
+fi
+[[ -x "$QUARTUS/bin/quartus_sh" && -x "$QUARTUS/bin/quartus_cpf" && -x "$MODELSIM/bin/vsim" ]] || {
+    echo 'FPGA tool installation did not produce the expected binaries.' >&2; exit 1;
+}
 
+# Support archives with a top-level backdoor/ directory or flat contents.
+wget -O backdoor.zip "$RELEASE/backdoor.zip"
+mkdir extracted
+unzip -q backdoor.zip -d extracted
+SRC="$STAGE/extracted"
+[[ ! -d "$SRC/backdoor" ]] || SRC="$SRC/backdoor"
+[[ -f "$SRC/ms_simulate" && -f "$SRC/q_synthesize" ]] || {
+    echo 'Unexpected backdoor.zip layout or missing ms_simulate/q_synthesize:' >&2
+    find "$STAGE/extracted" -maxdepth 3 -type f -print >&2
+    exit 1
+}
+mkdir -p "$BACKDOOR"
+cp -a "$SRC/." "$BACKDOOR/"
 
-
-sudo dpkg --add-architecture i386 
-sudo apt-get update 
-#sudo sed -i "/#\$nrconf{restart} = 'i';/s/.*/\$nrconf{restart} = 'a';/" /etc/needrestart/needrestart.conf
-sudo apt-get install libc6:i386 libncurses5:i386 libstdc++6:i386 gtkwave -y
-sudo apt-get install lib32z1 libxrender1:i386  libxft2 libxft2:i386  libxtst6:i386 libxi6:i386 -y
-#git clone -b spring2022 https://github.com/lbaitemple/ece2613 
-cp -r .c9 ~/environment
-sudo rm -rf *.run max10-23.1std.0.991.qdz backdoor.zip install*.sh nice-dcv-* 
-#cd ece2613
-chmod +x updateos.sh
-./updateos.sh
+cd "$WORKSPACE"
+# Existing legacy Cloud9 config is kept for compatibility.
+if [[ -d .c9 ]]; then cp -r .c9 /home/ubuntu/environment/; fi
+# Original aws2 student lab preparation, only on fresh provisioning.
+bash "$WORKSPACE/updateos.sh" --prepare-student
+printf '\nInstallation complete. Workspace: %s\nFPGA helpers: %s\n' "$WORKSPACE" "$BACKDOOR"
