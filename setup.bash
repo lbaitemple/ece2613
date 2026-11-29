@@ -29,7 +29,7 @@ wget https://github.com/lbaitemple/ece2613/releases/download/v2.0.0/ModelSimSetu
 #gdown --id 1ESAcilkTnWTU6mUQ7irp1BWktr8h110n --output  backdoor.zip
 wget https://github.com/lbaitemple/ece2613/releases/download/v2.0.0/backdoor.zip
 unzip backdoor.zip 
-#mv backdoor /home/ubuntu/environment
+mv backdoor /home/ubuntu/
 echo "export PATH='$PATH:/home/ubuntu/intelFPGA_lite/23.1std/quartus/bin:/home/ubuntu/environment/backdoor'" > ~/.bashrc
 
 
