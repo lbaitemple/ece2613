@@ -1,30 +1,25 @@
-#!/usr/bin/env bash
-# Fresh ECE2612/ECE2613 AWS EC2 installation (run as ubuntu).
-set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive
-
-WORKSPACE=/home/ubuntu/environment/ece2613
-BACKDOOR=/home/ubuntu/backdoor
-RELEASE=https://github.com/lbaitemple/ece2613/releases/download/v2.0.0
-QUARTUS=/home/ubuntu/intelFPGA_lite/23.1std/quartus
-MODELSIM=/home/ubuntu/intelFPGA/20.1/modelsim_ase
-
-[[ $(id -un) == ubuntu && $HOME == /home/ubuntu ]] || {
-    echo 'Run as ubuntu: sudo -H -u ubuntu bash /home/ubuntu/environment/ece2613/setup.bash' >&2
+    printf '%s  %s\n' \
+        '3ccbc52ca31acf0e8c915ec903c361f49b5a56ad8e81364f9483a8bda91dee7f' "libncurses5_${LEGACY_VERSION}_i386.deb" \
+        '67b85304831409ba28dcdd415af8c0e849b8d0c1ef3d6427c3c81b978d1ee176' "libtinfo5_${LEGACY_VERSION}_i386.deb" \
+        | sha256sum -c -
+    # Make the staging path traversable by APT's unprivileged download user.
+    chmod 755 "$STAGE"
+    chmod 644 ./*.deb
+    sudo apt-get install -y "./libtinfo5_${LEGACY_VERSION}_i386.deb" \
+        "./libncurses5_${LEGACY_VERSION}_i386.deb"
+else
+    echo "Cannot resolve libncurses5:i386 and libtinfo5:i386 on Ubuntu $OS_VERSION." >&2
+    echo 'Check the AMI APT sources and i386 package indexes, or use Ubuntu 22.04 LTS.' >&2
     exit 1
-}
-cd "$WORKSPACE"
-[[ -f updateos.sh && -f settings.json ]] || { echo 'Clone aws2 into the workspace first.' >&2; exit 1; }
+fi
 
-sudo dpkg --add-architecture i386
-sudo apt-get update
-sudo apt-get install -y wget unzip libc6:i386 libncurses5:i386 libstdc++6:i386 gtkwave \
-    lib32z1 libxrender1:i386 libxft2 libxft2:i386 libxtst6:i386 libxi6:i386
+# Fail early if the required compatibility libraries were not installed.
+for library in libncurses.so.5 libtinfo.so.5; do
+    [[ -e "/usr/lib/i386-linux-gnu/$library" || -e "/lib/i386-linux-gnu/$library" ]] || {
+        echo "Missing 32-bit compatibility library: $library" >&2; exit 1;
+    }
+done
 
-# Keep downloads out of the student workspace; MAX10 QDZ must be beside the installer.
-STAGE=$(mktemp -d)
-trap 'rm -rf -- "$STAGE"' EXIT
-cd "$STAGE"
 if [[ ! -x "$QUARTUS/bin/quartus_sh" ]]; then
     wget -O QuartusLiteSetup-23.1std.0.991-linux.run "$RELEASE/QuartusLiteSetup-23.1std.0.991-linux.run"
     wget -O max10-23.1std.0.991.qdz "$RELEASE/max10-23.1std.0.991.qdz"
