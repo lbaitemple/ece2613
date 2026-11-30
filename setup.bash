@@ -16,6 +16,67 @@ run_timed() {
 
 run_timed 'Install unzip' sudo apt install unzip -y || exit 1
 
+# Install runtime dependencies before downloading multi-gigabyte installers.
+# A missing dependency must fail early, not after Quartus has been installed.
+sudo dpkg --add-architecture i386 || exit 1
+run_timed 'APT update' sudo apt-get -o Acquire::Retries=5 update || exit 1
+run_timed 'Install Ubuntu runtime dependencies' sudo apt-get -o Acquire::Retries=5 install -y \
+    libc6:i386 libstdc++6:i386 gtkwave lib32z1 \
+    libxrender1:i386 libxft2 libxft2:i386 libxtst6:i386 libxi6:i386 || exit 1
+
+# Ubuntu 24.04 removed ncurses ABI 5 from its native repositories.
+# ModelSim may require ABI 5; ncurses ABI 6 is not a drop-in replacement.
+# Use signed Jammy package metadata in an isolated temporary APT directory.
+# Only download the two legacy i386 packages; install local .debs using the
+# normal host repositories for dependency resolution.
+install_legacy_ncurses() (
+    local candidate temp
+    local -a opts debs
+    candidate=$(apt-cache policy libncurses5:i386 | awk '/Candidate:/ {print $2; exit}')
+    if [[ -n "$candidate" && "$candidate" != '(none)' ]]; then
+        sudo apt-get -o Acquire::Retries=5 install -y libncurses5:i386 libtinfo5:i386
+        return $?
+    fi
+    if dpkg-query -W -f='${Status}\n' libncurses5:i386 libtinfo5:i386 2>/dev/null | \
+        grep -cx 'install ok installed' | grep -qx 2; then
+        log 'Legacy i386 ncurses libraries already installed'
+        return 0
+    fi
+    . /etc/os-release
+    if [[ "${ID:-}" != ubuntu || "${VERSION_ID:-}" != 24.04 ]]; then
+        log 'No native libncurses5 candidate; automatic compatibility fallback supports Ubuntu 24.04 only' >&2
+        return 1
+    fi
+    temp=$(mktemp -d) || return 1
+    trap 'sudo rm -rf -- "$temp"' EXIT
+    chmod 755 "$temp" || return 1
+    mkdir -p "$temp/lists/partial" "$temp/debs" || return 1
+    cat > "$temp/jammy.list" <<'EOF'
+deb [arch=i386 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy universe
+deb [arch=i386 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy-updates universe
+deb [arch=i386 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu jammy-security universe
+EOF
+    opts=(
+        -o "Dir::Etc::sourcelist=$temp/jammy.list"
+        -o 'Dir::Etc::sourceparts=-'
+        -o "Dir::State::lists=$temp/lists"
+        -o 'Dir::Cache::pkgcache='
+        -o 'Dir::Cache::srcpkgcache='
+        -o 'Acquire::Retries=5'
+    )
+    sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update || return 1
+    (
+        cd "$temp/debs" || exit 1
+        apt-get "${opts[@]}" download libtinfo5:i386 libncurses5:i386
+    ) || return 1
+    debs=("$temp"/debs/libtinfo5_*_i386.deb "$temp"/debs/libncurses5_*_i386.deb)
+    [[ -f "${debs[0]}" && -f "${debs[1]}" ]] || return 1
+    sudo apt-get install -y "${debs[@]}" || return 1
+    log 'Installed legacy ncurses ABI 5 libraries from signed Ubuntu Jammy metadata'
+)
+run_timed 'Install legacy ModelSim ncurses libraries' install_legacy_ncurses || exit 1
+
+
 # Keep the four release assets together in the course working directory.
 BASE_URL='https://github.com/lbaitemple/ece2613/releases/download/v2.0.0'
 files=(
@@ -91,7 +152,7 @@ esac
 log "[TIMING] All downloads ($mode): $((SECONDS-start_downloads)) seconds"
 
 # Install only after all downloads have completed and passed size checks.
-# Preserve the original aws2 installation order and course configuration.
+# Preserve sequential FPGA installation and the course configuration.
 chmod +x QuartusLiteSetup-23.1std.0.991-linux.run || exit 1
 run_timed 'Quartus installation' ./QuartusLiteSetup-23.1std.0.991-linux.run --mode unattended --accept_eula 1 || exit 1
 chmod +x ModelSimSetup-20.1.1.720-linux.run || exit 1
@@ -106,10 +167,6 @@ if ! grep -Fxq "$path_line" "$HOME/.bashrc" 2>/dev/null; then
     printf '\n%s\n' "$path_line" >> "$HOME/.bashrc" || exit 1
 fi
 
-sudo dpkg --add-architecture i386 || exit 1
-run_timed 'APT update' sudo apt-get update || exit 1
-run_timed 'Install first set of dependencies' sudo apt-get install libc6:i386 libncurses5:i386 libstdc++6:i386 gtkwave -y || exit 1
-run_timed 'Install second set of dependencies' sudo apt-get install lib32z1 libxrender1:i386 libxft2 libxft2:i386 libxtst6:i386 libxi6:i386 -y || exit 1
 cp -r .c9 "$HOME/environment" || exit 1
 chmod +x updateos.sh || exit 1
 # Configure the workspace before copying the patched tools to the home directory.
