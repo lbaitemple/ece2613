@@ -171,8 +171,10 @@ cp -r .c9 "$HOME/environment" || exit 1
 chmod +x updateos.sh || exit 1
 # Configure the workspace before copying the patched tools to the home directory.
 run_timed 'Course configuration' ./updateos.sh || exit 1
-rm -rf backdoor || exit 1
+
 cp -a backdoor /home/ubuntu/ || exit 1
+
+rm -rf backdoor || exit 1
 
 # Remove downloaded installers only after successful setup.
 rm -f -- "${files[@]}" || exit 1
